@@ -5,7 +5,7 @@
     from exam_build_lib import Exam
     ex = Exam('/Users/kirill/math-source/exams/<slug>', 'Пробник №N', full=True)
     ex.short(1, cond_html, '0,3', ex.sol(idea, [step, ...], trap, fig=ex.img('sol1', 260, 'alt')))
-    ex.long(14, 2, cond_html, answer_html)
+    ex.long(13, 2, cond_html, answer_html)
     ex.write()
 
 Run with /usr/bin/python3 (it has Pillow; the python3 on PATH may not). Figures are PNG files in <dir>/fig/<name>.png."""
