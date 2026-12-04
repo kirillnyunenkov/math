@@ -393,7 +393,7 @@
     transition:transform var(--dur) var(--ease),border-color var(--dur) var(--ease),box-shadow var(--dur) var(--ease);}
   .tcard:hover{transform:translateY(-2px);border-color:var(--accent-line);box-shadow:var(--e2);}
   .tcard:active{transform:translateY(0);box-shadow:var(--e1);}
-  .tcard:disabled{opacity:.5;cursor:default;}
+  .tcard:disabled{background:var(--surface-2);color:var(--ink-2);cursor:default;}
   .tcard:disabled:hover{transform:none;border-color:var(--line);box-shadow:none;}
   /* иерархия перевёрнута: тема — главное, номер задания — метка */
   .tcard .tnum{order:-1;font-family:'Golos Text',sans-serif;font-weight:600;
@@ -1714,7 +1714,7 @@ var THEME_COLOR={light:'#f2efe7',dark:'#161713'};
 </div>
 
 <script src="sync-core.js?v=119"></script>
-<script src="config.js?v=119"></script>
+<script src="config.js?v=120"></script>
 <script>
 
 /* ============================================================ ЛОГИКА — не трогай ============================================================ */
@@ -1726,6 +1726,7 @@ const LEGACY_VIDEOS = {1:'https://www.youtube.com/watch?v=_IZcVx4715Q',2:'https:
 const VIDEOS = Object.fromEntries(Object.entries(LEGACY_VIDEOS).filter(([n])=>+n!==6&&+n!==13).map(([n,url])=>[+n<=5?+n:+n-1,url]));
 VIDEOS[12]='https://www.youtube.com/watch?v=B_lVXxlsrpg';
 const taskCfg = n => TASKS.find(t=>t.n===n);
+function practiceCount(t){return t&&t.count>0&&!t.comingSoon?displayCount(t.n):0;}
 // Источник правды о количестве задач — сам data.js. После загрузки приводим
 // count в конфиге к реальной длине, чтобы рассинхрон count↔данные не давал
 // пустых карточек или потерянных задач.
@@ -2184,12 +2185,12 @@ function nextUnsolved(n,fromId){
    задание добито — в первое, где работа ещё осталась. null значит, что
    отмечено всё, и кнопку показывать не из чего. */
 function resumeTarget(){
-  if(lastPos&&taskCfg(lastPos.n)&&displayCount(lastPos.n)>0){
+  if(lastPos&&practiceCount(taskCfg(lastPos.n))>0){
     const id=nextUnsolved(lastPos.n,lastPos.id);
     if(id)return{n:lastPos.n,id:id};
   }
   for(const t of TASKS){
-    if(t.hidden||displayCount(t.n)===0)continue;
+    if(t.hidden||practiceCount(t)===0)continue;
     const id=nextUnsolved(t.n,null);
     if(id)return{n:t.n,id:id};
   }
@@ -2199,7 +2200,7 @@ function anyProgress(){return TASKS.some(t=>Object.keys(state[t.n]||{}).length>0
 /* Следующее задание, где ещё есть работа. По кругу: если добивают
    последнее, вести некуда, кроме как в начало. */
 function nextTaskWithWork(n){
-  const act=TASKS.filter(t=>!t.hidden&&displayCount(t.n)>0);
+  const act=activeTasks();
   const i=act.findIndex(t=>t.n===n);
   for(let k=1;k<=act.length;k++){const t=act[(i+k+act.length)%act.length];
     if(t.n!==n&&nextUnsolved(t.n,null))return t;}
@@ -2723,7 +2724,7 @@ function histWeak(hist){const st={};
     .sort((a,b)=>st[b].bad/st[b].k-st[a].bad/st[a].k||a-b).slice(0,4);}
 function histPanel(){
   const hist=loadHistory();if(!hist.length)return'';
-  const cols=activeTasks().map(t=>t.n),grid=`style="grid-template-columns:repeat(${cols.length},1fr)"`;
+  const cols=TASKS.filter(t=>!t.hidden&&t.count>0).map(t=>t.n),grid=`style="grid-template-columns:repeat(${cols.length},1fr)"`;
   const anyQ=hist.some(r=>r.q);
   const rows=hist.map((h,i)=>[h,i]).reverse().slice(0,12).map(([h,i])=>{
     const c=h.q?histCells(h):null;
@@ -2993,11 +2994,11 @@ function renderHub(){
       return ts.length?`<section class="part">
       <div class="part-head"><h3 class="part-t">${pt.title}</h3><span class="part-s">${pt.sub}</span></div>
       <div class="tasks">${ts.map(t=>{
-      const{g,o,b}=countTask(t.n),tot=displayCount(t.n),gp=tot?g/tot*100:0,op=tot?o/tot*100:0,bp=tot?b/tot*100:0,dis=tot===0?'disabled':'';
+      const{g,o,b}=countTask(t.n),tot=practiceCount(t),gp=tot?g/tot*100:0,op=tot?o/tot*100:0,bp=tot?b/tot*100:0,dis=tot===0?'disabled':'';
       return `<button class="tcard" ${dis} data-go="${t.n}">
         <span class="tnum">Задание ${t.n}</span><span class="tname">${t.title}</span>
         <span class="bar"><span class="bg" style="width:${gp}%"></span><span class="bo" style="width:${op}%"></span><span class="bb" style="width:${bp}%"></span></span>
-        <span class="tmeta"><span>${tot?'Освоено '+g+'/'+tot:'Скоро'}</span><span>${o||b?[o?'повтор '+o:'',b?'разбор '+b:''].filter(Boolean).join(' · '):''}</span></span>
+        <span class="tmeta"><span>${tot?'Освоено '+g+'/'+tot:t.comingSoon||'Скоро'}</span><span>${tot&&(o||b)?[o?'повтор '+o:'',b?'разбор '+b:''].filter(Boolean).join(' · '):''}</span></span>
       </button>`;}).join('')}</div></section>`:'';}).join('')}
     <footer class="hub-foot"><div class="hf-card">
       <div class="hf-text">
@@ -3070,7 +3071,7 @@ function stageAndMount(html,guard,after){
 }
 function renderTask(n){
   const task=taskCfg(n);
-  if(!task||task.count===0){go('#/');return;}
+  if(!practiceCount(task)){go('#/');return;}
   if(task.mode==='html' && !(n in (window.TASKDATA||{}))){
     setBack(true); statsEl.innerHTML='';
     appEl.innerHTML=skHTML;
@@ -3389,8 +3390,8 @@ const EXAM_HINT='Таймер, ввод ответов, в конце — пер
 const TRAIN_HINT='Без таймера: решаешь и сразу проверяешь каждую задачу, отмечаешь статус. Прогресс сохраняется.';
 /* Part 1 is auto-checked; part 2 has no auto-check, the student grades
    it by the criteria after finishing (see renderScoring). */
-function activeTasks(){return TASKS.filter(t=>!t.hidden&&t.count>0);}
-function maxForTask(n){return displayCount(n);}                 // потолок = число прототипов (данные не нужны)
+function activeTasks(){return TASKS.filter(t=>!t.hidden&&practiceCount(t)>0);}
+function maxForTask(n){return practiceCount(taskCfg(n));}                 // потолок = число прототипов (данные не нужны)
 function defaultBuilder(){const counts={};activeTasks().forEach(t=>counts[t.n]=Math.min(1,maxForTask(t.n)));return{counts,mode:'exam'};}
 let builder=null;
 function loadBuilder(){
