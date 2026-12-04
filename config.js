@@ -5,6 +5,7 @@
    КОНФИГ. Это единственное, что ты правишь.
    Для каждого задания: номер n, название title, и count — сколько
    в нём задач. count:0 => карточка серая («Скоро»).
+   The optional comingSoon text disables practice while keeping the task data available for history.
    Реальное число всё равно берётся из img/tN/data.js (syncCount),
    здесь оно нужно, пока данные ещё не загрузились.
    ============================================================ */
@@ -24,7 +25,7 @@ const TASKS = [
   { n:13, title:"Уравнения",                       count:67,  mode:"html" },
   { n:14, title:"Стереометрия",                    count:76,  mode:"html" },
   { n:15, title:"Неравенства",                     count:71,  mode:"html" },
-  { n:16, title:"Оптимизация",                     count:2,   mode:"html" },
+  { n:16, title:"Экономическая",                   count:2,   mode:"html", comingSoon:"скоро будет добавлена" },
   { n:17, title:"Планиметрия",                     count:77,  mode:"html" },
   { n:18, title:"Параметры",                       count:73,  mode:"html" },
   { n:19, title:"Числа и их свойства",             count:71,  mode:"html" }
