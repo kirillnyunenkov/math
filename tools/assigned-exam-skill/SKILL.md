@@ -35,7 +35,7 @@ assign when he explicitly asks. Run every command from the repo root (`~/math`).
 `…_files` folder in ~/Downloads) and writes something like «название "пробник №N", разборы пиши сам, у тренажёра
 разборы идеальные — делай по такому же принципу, найди ту же задачу и замени числа». That sentence is the whole brief:
 do not ask what he wants, do the steps below and show the preview. Ask only if the title is missing (default: «Пробник №N»
-with the next free number from `exams`) — the variant is always full (`full: true`, 13 + 7 tasks).
+with the next free number from `exams`). Use the current full format (`full: true`, tasks 1–19, 12 + 7 tasks).
 
 1. **Dump the page** (no repository files are written):
    `python3 tools/assigned-exam-skill/shkolkovo_extract.py "<page>.html" ~/math-source/exams/<slug>/` → `tasks.txt`
@@ -45,17 +45,18 @@ with the next free number from `exams`) — the variant is always full (`full: t
    The site's answer and solution are claims, not truth: recompute (step 3 of the workflow). Its solutions have typos
    (one said "интервале (−3;5)" for (−3;6)); never copy a solution of the site, only use it to see the intended method.
    The pages are the site's copyright and Кирилл's private material: keep them in `~/math-source/`, never in the repo.
-2. **Part 1 solutions come from the trainer, not from the site.** For each task 1–13 find the same prototype in the bank
-   (`node tools/sol_show.mjs <n>` lists prototypes, `… <n> p<k>` shows statement, bank answer and solution) and adapt its
-   solution with this variant's numbers. Typical matches: 1 → 1.2 (sin A), 2 → 2.1, 3 → 3.1 (prism = half), 4 → 4.15,
-   5 → 5.8 (batteries, tree), 6 → 6.1, 7 → 7.9/7.10 (log), 8 → 8.15/8.16 (double angle), 9 → 9.9 (extremum from the graph of f′),
-   10 → 10.21/10.x (formula), 11 → 11.7/11.8 (table + equation of times), 12 → 12.x by the function type, 13 → 13.x by the credit type
-   (the same task can be in the bank verbatim: 4.15, 6.1, 13.23 were — then copy). The bank answer must equal the variant's answer when the
-   statement is identical. No prototype for the task (task 11 of Пробник №1 was a «две половины пути» problem) → write the solution
-   yourself in the same format and the same style (idea, one action per step, a table for motion/work/mixtures, a real typical mistake),
-   say so in the report. Keep the order: Идея → picture → steps → «Где ошибаются» (only if a mistake really exists; compute the wrong
+2. **Use the trainer's solutions for part 1.** For each task 1–12, find the matching prototype in the current bank
+   (`img/bank19/t<n>/data.js` and `sol.js`). Use `protoList(n)` from `config.js` to match groups to task IDs.
+   For a group whose first ID is `id`, read the statement and answer at `TASKDATA[n][id - 1]` and the solution at
+   `SOLDATA[n][id]`. `tools/sol_show.mjs` reads `img/t<n>/`, which uses the old numbering and content.
+   In the current bank, № 6 is equations, № 7 is calculations and transformations, № 8 is the derivative and its graph,
+   № 9 is formula problems, № 10 is word problems, № 11 is graphs, and № 12 is extrema.
+   Adapt the bank solution to the variant's numbers. For an identical statement, verify the answer matches and reuse the
+   solution. If there is no matching prototype, write the solution yourself in the trainer's format (idea, one action per
+   step, a table for motion/work/mixtures, a real typical mistake) and say so in the report.
+   Keep the order: Идея → picture → steps → «Где ошибаются» (only if a mistake really exists; compute the wrong
    answer it leads to and check that it differs from the right one). Exam HTML has no classes: write plain `<p><b>Идея.</b>`, `<ol>`,
-   `<table>` (no `table-wrapper`), `<p>$$…$$</p>` (no `math-display`). Part 2 (14–20): only the answer, no solution.
+   `<table>` (no `table-wrapper`), `<p>$$…$$</p>` (no `math-display`). Part 2 (13–19): only the answer, no solution.
 3. **Pictures.** Before drawing anything, **load the `solution-visuals` skill with the Skill tool and follow it** (which tasks get a picture
    and which do not, colours, labels, sizes, the checks) — the owner expects it on every exam. Statement drawings come from `src/` (render to PNG). Solution figures: overlay
    on the statement drawing (graphs, triangles), the bank's own tree/box helpers (`tools/figs/t5.py` `_tree`, `t3.py` BOX) for the rest.
@@ -89,9 +90,12 @@ with the next free number from `exams`) — the variant is always full (`full: t
      like `3/2`, no letters, no units), no tags. `sol` is required, in the approved format: «Идея» → numbered one-action steps → «Где
      ошибаются» (only if a typical mistake really exists) → the answer.
    - `long` = part 2, `max` from the criteria, `a` is HTML, no solution (it is not shown; do not add one).
-   - A full variant (`full: true`) has exactly 20 tasks: 1-13 `short` (1 point each) and 14-20 `long` with the maxima of the
-     generator's table (14:2, 15:3, 16:2, 17:2, 18:3, 19:4, 20:4; 33 primary points in all, the test score is shown only then).
-     `exam_check` refuses a full exam that has another shape. An exam with `full: false` can have any tasks.
+   - A new full variant (`full: true`) has exactly 19 tasks. Tasks 1–12 are `short` (1 point each). Tasks 13–19 are
+     `long`, with maxima 13:2, 14:3, 15:2, 16:2, 17:3, 18:4, 19:4, for 32 primary points in all.
+     The trainer uses `SCALE_32` in `exam-history-core.js` (the same scale as `SEC_SCORE` in `index.html`).
+     Use the primary score as the index into that scale when verifying a displayed test score, e.g. 11 → 64,
+     12 → 70, 32 → 100. The trainer calculates the test score for a full variant. `exam_check` also accepts the
+     legacy 20-task shape for existing exams. An exam with `full: false` can have any tasks.
    - Formulas: `$…$` inline, `$$…$$` display, LaTeX. A "less than" sign is `\lt`, never a bare `<` (a `<`
      followed by a letter is an error). A dollar sign in text goes only inside a formula: `$\$5$`.
    - HTML is an allowlist, nothing else passes. Tags: p br hr b i em strong u sup sub span div ul ol li table
@@ -159,11 +163,11 @@ Kirill sends a table or screenshot of old results (a Google sheet: tasks 1-20 do
 the primary score row and the test score row). Each exam becomes one entry on the student's page «Мои пробники».
 Run `git pull` in `~/math` first (the `history` command must exist). Never put student data into files of the repo.
 
-- **Cell meaning:** empty = the student did not solve it; `0` = solved, got 0; `-` = the task was not in the variant
-  (old format had no task 6, so the maximum was 32). Maxima by task: 1-13: 1; 14: 2; 15: 3; 16: 2; 17: 2; 18: 3; 19: 4; 20: 4.
-- **Test score:** never computed for old exams. It is a fixed number taken from Kirill's sheet (`--test`). There is NO
-  conversion scale for 32 points anywhere in the code, and you must not add one. Check instead that the primary score
-  you get from the cells equals the primary score row of the sheet.
+- **Cell meaning:** empty = the student did not solve it; `0` = solved, got 0; `-` = the task was not in the variant.
+  The archive CLI still takes the legacy 20-slot layout. In old sheets with task 6 absent, use `-` in that slot.
+  Legacy maxima by task: 1–13: 1; 14: 2; 15: 3; 16: 2; 17: 2; 18: 3; 19: 4; 20: 4.
+- **Test score:** copy the recorded score from Kirill's sheet into `--test`. Check that the calculated primary total
+  matches the primary score row of the sheet. Use `SCALE_32` when checking new full exams taken in the trainer.
 - **Year:** sheets show only `dd.mm`. Infer the year from the order (dates run forward in time, the last one is in the past),
   say so, and get his yes on the years before writing. Default title if he gives none: «Вариант N» as in the sheet.
 - **Student:** `node tools/exam_api.mjs students` (read-only). `--student` accepts a name or a part of it; an exact match wins.
