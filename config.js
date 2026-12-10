@@ -145,9 +145,10 @@ const PROTOTYPES = {
     { p:5, ids:"32-37" },
     { p:6, ids:"38-43" },
     { p:7, ids:"44-49" },
-    { p:8, ids:"50" },
+    // Keep ID 50 available to past attempts and teacher statistics.
+    { p:8, ids:"50", archived:true },
     { p:9, ids:"51-60" },
-  ], // Вероятность 2 — 9 прототипов
+  ], // Вероятность 2 — 8 активных прототипов
   6: [
     { p:1, ids:"1-3" },
     { p:2, ids:"4-9" },
@@ -552,6 +553,11 @@ const PROTOTYPES = {
 function parseIds(spec){const out=[];String(spec).split(',').forEach(part=>{part=part.trim();
   const m=part.match(/^(\d+)-(\d+)$/);if(m){for(let i=+m[1];i<=+m[2];i++)out.push(i);}
   else if(/^\d+$/.test(part))out.push(+part);});return out;}
-function protoList(n){const raw=PROTOTYPES[n];if(!raw)return null;
-  return raw.map(g=>({p:g.p,ids:parseIds(g.ids)})).filter(g=>g.ids.length).sort((a,b)=>a.p-b.p);}
+function protoList(n,{includeArchived=false}={}){
+  const raw=PROTOTYPES[n];
+  if(!raw)return null;
+  return raw.filter(g=>includeArchived||!g.archived)
+    .map(g=>({p:g.p,ids:parseIds(g.ids)}))
+    .filter(g=>g.ids.length).sort((a,b)=>a.p-b.p);
+}
 function displayCount(n){const pl=protoList(n);return pl?pl.length:taskCfg(n).count;}
