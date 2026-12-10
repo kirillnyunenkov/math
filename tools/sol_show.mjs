@@ -16,7 +16,7 @@ if (fs.existsSync(solPath)) new Function('window', fs.readFileSync(solPath, 'utf
 const T = w.TASKDATA[n], S = (w.SOLDATA || {})[n] || {};
 const text = h => h.replace(/<img[^>]*>/g, ' [рисунок] ').replace(/<\/(p|li|tr)>/g, '\n').replace(/<[^>]+>/g, ' ')
   .replace(/&thinsp;|&nbsp;/g, ' ').replace(/&mdash;/g, '—').replace(/[ \t]+/g, ' ').trim();
-const groups = protoList(n) || T.map((_, i) => ({ p: i + 1, ids: [i + 1] }));
+const groups = protoList(n, { includeArchived: true }) || T.map((_, i) => ({ p: i + 1, ids: [i + 1] }));
 
 if (!which) {
   for (const g of groups) {

@@ -414,7 +414,7 @@
 <script src="exam-validate.js?v=119"></script>
 <script src="exam-history-core.js?v=119"></script>
 <script src="exam-my-view.js?v=119"></script>
-<script src="config.js?v=120"></script>
+<script src="config.js?v=121"></script>
 <script>
 /* Панель преподавателя. Данные учеников сюда приходят только с сервера и
    только после входа по ссылке учителя; в самой странице их нет.
@@ -520,7 +520,7 @@ async function loadOne(id){
   data.byUser[id]={events,variants,clears};
 }
 const cfg={
-  protoOf(n,pid){const pl=protoList(n);if(!pl)return null;const g=pl.find(g=>g.ids.includes(pid));return g?g.p:null;},
+  protoOf(n,pid){const pl=protoList(n,{includeArchived:true});if(!pl)return null;const g=pl.find(g=>g.ids.includes(pid));return g?g.p:null;},
   reps(n){const pl=protoList(n);return pl?pl.map(g=>g.ids[0]):null;},
   count(n){const t=TASKS.find(t=>t.n===n);return t?t.count:0;},
 };

@@ -26,7 +26,7 @@ for (let n = 1; n <= 13; n++) {
   new Function('window', fs.readFileSync(`img/t${n}/data.js`, 'utf8'))(window);
   new Function('window', fs.readFileSync(`img/t${n}/sol.js`, 'utf8'))(window);
   const T = window.TASKDATA[n], S = window.SOLDATA[n];
-  const reps = protoList(n).map(g => g.ids[0]);
+  const reps = protoList(n, { includeArchived: true }).map(g => g.ids[0]);
   for (const r of reps) if (!S[r]) err(n, r, 'prototype has no solution');
   for (const k of Object.keys(S)) {
     const id = +k, html = S[k];
