@@ -273,6 +273,10 @@
   .my-r-s{display:block;font-size:var(--fs-sm);color:var(--ink-2);margin-top:2px;}
   .my-r-body{flex:1;min-width:0;}
   /* check page */
+  .ck-score{display:flex;align-items:baseline;flex-wrap:wrap;gap:var(--s2) var(--s6);
+    background:var(--accent-soft);border:1px solid var(--accent-line);border-radius:var(--r-md);
+    padding:var(--s3) var(--s4);margin-bottom:var(--s5);color:var(--ink-2);font-size:var(--fs-sm);}
+  .ck-score strong{color:var(--accent);font-size:var(--fs-md);white-space:nowrap;font-variant-numeric:tabular-nums;}
   .ex-ph{display:flex;flex-wrap:wrap;gap:var(--s3);margin:var(--s4) 0;}
   .ex-ph a{display:block;max-width:100%;}
   .ex-ph img{height:180px;min-width:80px;width:auto;max-width:100%;object-fit:contain;border:1px solid var(--line);
@@ -1076,7 +1080,7 @@ const pointsOptions=(max,cur)=>Array.from({length:max+1},(_,k)=>`<option value="
 let ckGen=0;        // a newer draw of the page makes an older, slower one stop
 let ckShown=null;   // id of the check page that is on screen now (a redraw then does not blank it)
 let ckNote=null;    // {id,text,bad}: the status line, kept over the redraw after a save
-let ck=null;        // {id,long:[{n,max}],checked} of the page on screen, for the save button
+let ck=null;        // the work on screen, for the score summary and save button
 /* File tokens are short-lived (PocketBase: about two minutes). A token younger than maxAgeMs is reused. */
 let ckTok={v:'',t:0},ckTokP=null;
 function freshToken(maxAgeMs){
@@ -1189,7 +1193,12 @@ function ckDraftSave(){
   ExamPanelCore.writeDraft(ckStore(),ExamPanelCore.draftKey(ck.id),d);
 }
 app.addEventListener('input',e=>{if(e.target.closest&&e.target.closest('[data-ck-pts],[data-ck-note],[data-ck-general]'))ckDraftSave();});
-app.addEventListener('change',e=>{if(e.target.closest&&e.target.closest('[data-ck-pts]'))ckDraftSave();});
+app.addEventListener('change',e=>{
+  if(e.target.closest&&e.target.closest('[data-ck-pts]')){
+    ckDraftSave();
+    ckUpdateScore();
+  }
+});
 app.addEventListener('dragover',e=>{if(e.target.closest&&e.target.closest('[data-ck-fb]')&&e.dataTransfer&&Array.from(e.dataTransfer.types||[]).includes('Files'))e.preventDefault();});
 app.addEventListener('drop',e=>{
   const box=e.target.closest&&e.target.closest('[data-ck-fb]');if(!box||!e.dataTransfer)return;
@@ -1319,6 +1328,29 @@ const uhodWord=n=>n+(n%10===1&&n%100!==11?' уход':n%10>=2&&n%10<=4&&!(n%100>
 const mskTime=ms=>new Date(ms).toLocaleTimeString('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'});
 function ckNoteHtml(id){return ckNote&&ckNote.id===id?esc(ckNote.text):'';}
 
+// Read the same grades for the preview and the save request.
+function ckReadGrades(){
+  const part2=Object.create(null);
+  ck.long.forEach((t,i)=>{
+    const pts=app.querySelector(`[data-ck-pts="${i}"]`);
+    const note=app.querySelector(`[data-ck-note="${i}"]`);
+    if(pts&&note)part2[t.n]={pts:Number(pts.value),comment:note.value};
+  });
+  return part2;
+}
+
+function ckUpdateScore(){
+  const blocks=app.querySelectorAll('[data-ck-score]');
+  if(!blocks.length)return;
+  const {pts,max}=ExamCore.total(ck.tasks,ck.p1,ckReadGrades());
+  const test=ck.full?ExamHistoryCore.testScore(pts,max):null;
+  const preview=!ck.checked||pts!==ck.savedPts;
+  const html=`<span>Первичный балл <strong>${pts} из ${max}</strong></span>
+    ${test===null?'':`<span>Тестовый балл <strong>${test} из 100</strong></span>`}
+    ${preview?'<span class="muted">Предварительно</span>':''}`;
+  blocks.forEach(el=>{el.innerHTML=html;});
+}
+
 async function renderCheck(id){
   const gen=++ckGen,alive=()=>gen===ckGen&&location.hash==='#/check/'+id;
   if(ckShown!==id)app.innerHTML='<p class="center muted">Загружаю работу…</p>';
@@ -1350,7 +1382,7 @@ async function renderCheck(id){
   const P=ExamPanelCore,act=P.activitySummary(a.log,start),part2=isObj(a.part2)?a.part2:{},answers=isObj(a.answers)?a.answers:{},ok=isObj(a.ok)?a.ok:{};
   const short=tasks.filter(t=>t.kind==='short'),long=tasks.filter(t=>t.kind==='long');
   const botPh=photos.filter(p=>!p.n);   // sent to the bot: no task, the teacher sorts them out
-  const ready=!!a.settled,T=ts=>esc(fmtTs(ts));
+  const ready=!!a.settled,p1=numOr(a.p1,0),T=ts=>esc(fmtTs(ts));
   const title=examOf(e.id)?examLabel(examOf(e.id)):txt(e.title);
   // the server caps each entry, not the sum: a total above the work's length is cut and flagged
   const rawAway=act.away.totalSec,tooMuch=rawAway>dur;
@@ -1369,6 +1401,7 @@ async function renderCheck(id){
   app.innerHTML=`<p><a href="#/exams">← Пробники</a> · <a href="#/s/${esc(a.user)}">${esc(nameOf(a.user))}</a></p>
     <div class="toolbar"><h2 class="grow">${esc(title)} · ${esc(nameOf(a.user))} ${chipFor(ph)}</h2></div>
     <p class="lead">Начало: ${T(start)} (по Москве) · на работу ${Math.round(dur/60)} мин · ${numOr(a.opened,0)>0?'открыл: '+T(a.opened):'не открывал'}${numOr(a.finished,0)>0?' · завершил досрочно: '+T(a.finished):''}${numOr(a.photos_done,0)>0?' · закончил с фото: '+T(a.photos_done):''}</p>
+    ${ready?'<div class="ck-score" data-ck-score></div>':''}
     ${solUrl?`<p><a class="btn quiet" href="${esc(solUrl)}" target="_blank" rel="noopener noreferrer">Решения пробника ↗</a></p>`:''}
     ${phs?'':'<p class="muted">Не удалось обновить список фото.</p>'}
     ${ready?'':`<div class="panel"><p class="muted" role="status">${notReady}</p></div>`}
@@ -1379,7 +1412,7 @@ async function renderCheck(id){
         `<div class="it tl"><span class="muted">${P.fmtSec(x[0]-start)}</span><span class="ck-pre">${String(x[3])===''?'<span class="muted">стёр ответ</span>':esc(x[3])}</span></div>`).join('')}</div>`).join(''):'<p class="muted">Ответов по журналу нет.</p>'}</details>
       ${aways.length?`<details class="ck-tl"><summary>Уходы со страницы</summary><div class="list">${aways.map(x=>
         `<div class="it"><span>Задание ${esc(x[2])||'—'}</span><span class="muted">не было на странице ${P.fmtSec(x[3])} · записано на ${P.fmtSec(x[0]-start)} от начала</span></div>`).join('')}</div></details>`:''}</div>
-    <div class="panel"><h3>Первая часть: ${ready?esc(numOr(a.p1,0)):'—'} из ${short.reduce((s,t)=>s+t.max,0)}</h3>
+    <div class="panel"><h3>Первая часть: ${ready?esc(p1):'—'} из ${short.reduce((s,t)=>s+t.max,0)}</h3>
       ${short.length?`<div class="table-wrap ck-p1"><table><thead><tr><th>Задание</th><th>Ответ ученика</th><th>Верный ответ</th><th></th></tr></thead><tbody>
       ${short.map(t=>{const g=txt(own(answers,t.n));return `<tr><td class="c-n">${esc(t.n)}</td><td class="c-g ck-pre">${g?esc(g):'<span class="muted">—</span>'}</td><td class="c-k ck-pre">${esc(txt(keyOf(t.n).a))}</td>
         <td class="c-v">${ready?(own(ok,t.n)?'<span class="chip ex-checked">верно</span>':'<span class="chip ex-missed">неверно</span>'):''}</td></tr>
@@ -1402,10 +1435,12 @@ async function renderCheck(id){
     ${botPh.length?`<div class="panel"><h3>Фото, присланные боту <span class="muted">· ${botPh.length}</span></h3>
       <p class="muted">Ученик отправил их боту без указания задания. Они в порядке получения.</p>
       <div class="ex-ph">${botPh.map(p=>phThumb(p,tok,'Фото, присланное боту')).join('')}</div></div>`:''}
+    ${ready?'<div class="ck-score" data-ck-score role="status"></div>':''}
     <div class="toolbar"><p class="ck-msg grow${ckNote&&ckNote.id===id&&ckNote.bad?' bad':ckNote&&ckNote.id===id?' good':''}" id="ck-msg" role="status">${ckNoteHtml(id)}</p>
       <button class="btn" data-act="check-send" data-id="${esc(id)}" ${ready?'':'disabled'}>${a.checked?'Сохранить изменения':'Проверено, отправить ученику'}</button></div>
     <p class="muted ck-note">Ученик получит сообщение в Telegram при первой проверке.${a.checked?' Повторное сохранение только обновляет баллы и комментарии.':''}</p>`;
-  ck={id,long:long.map(t=>({n:t.n})),checked:!!a.checked,fb:fb.slice()};ckShown=id;
+  ck={id,tasks,long,p1,full:e.full===true,checked:!!a.checked,savedPts:ExamCore.total(tasks,p1,part2).pts,fb:fb.slice()};
+  ckShown=id;
   const dr=P.readDraft(ckStore(),P.draftKey(id));
   if(dr&&ready&&P.draftDiffers(dr,part2)){
     long.forEach((t,i)=>{const s=document.querySelector(`[data-ck-pts="${i}"]`),c=document.querySelector(`[data-ck-note="${i}"]`);
@@ -1416,6 +1451,7 @@ async function renderCheck(id){
     const m=document.getElementById('ck-msg');
     if(m&&!(ckNote&&ckNote.id===id)){m.textContent='Восстановлен черновик: баллы и комментарии, которые ты не успел отправить.';m.className='ck-msg grow';}
   }
+  ckUpdateScore();
   // only the teacher's own HTML is typeset; student answers stay plain text
   if(window.renderMathInElement)app.querySelectorAll('.tex').forEach(el=>{try{renderMathInElement(el,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});}catch(err){}});
   if(keepY!==null){window.scrollTo(0,keepY);keepY=null;}
@@ -1431,10 +1467,7 @@ async function checkSend(id,btn){
   const msg=document.getElementById('ck-msg');
   if(sending||!btn||btn.disabled||!msg||!ck||ck.id!==id)return;
   const say=(text,bad)=>{ckNote={id,text,bad:!!bad};msg.textContent=text;msg.className='ck-msg grow '+(bad?'bad':'good');};
-  /* controls are found by position, never by building a selector from the task number (which is data) */
-  const part2=Object.create(null);
-  ck.long.forEach((t,i)=>{const s=document.querySelector(`[data-ck-pts="${i}"]`),c=document.querySelector(`[data-ck-note="${i}"]`);
-    if(s&&c)part2[t.n]={pts:Number(s.value),comment:c.value};});
+  const part2=ckReadGrades();
   const gen=document.querySelector('[data-ck-general]'),general=gen?gen.value:'';
   const first=!ck.checked;
   let r;
