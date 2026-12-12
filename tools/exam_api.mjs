@@ -1,6 +1,7 @@
 // Owner's tool for Claude Code: work with assigned exams on the server.
 //   node tools/exam_api.mjs exams | students | status
 //   node tools/exam_api.mjs upload <exam.json>
+//   node tools/exam_api.mjs criteria <exam.json> --exam 3 [--yes]
 //   node tools/exam_api.mjs assign --student "Иван" --exam 3 --at "2026-10-09 18:00" [--minutes 235] [--yes]
 //   node tools/exam_api.mjs delete --exam 3 [--yes]
 //   node tools/exam_api.mjs link --exam 3 --url https://… [--yes]   (link to the solutions, shown only on the check page)
@@ -32,8 +33,8 @@ process.on('unhandledRejection', () => die('Непредвиденная оши�
 
 // ---- arguments: unknown options are refused (a typo must never silently fall back to production) ----
 const VALUE_OPTS = ['api', 'link-file', 'student', 'exam', 'at', 'minutes', 'url', 'date', 'title', 'scores', 'test', 'id', 'add'], FLAG_OPTS = ['yes'];
-const COMMANDS = ['exams', 'students', 'status', 'upload', 'assign', 'delete', 'link', 'history', 'pause'];
-const USAGE = 'Команды: exams | students | status | upload <exam.json> | assign --student --exam --at [--minutes] [--yes] | delete --exam [--yes] | link --exam --url https://… [--yes] | pause --student --exam [--at] [--add минуты] [--yes]\n'
+const COMMANDS = ['exams', 'students', 'status', 'upload', 'criteria', 'assign', 'delete', 'link', 'history', 'pause'];
+const USAGE = 'Команды: exams | students | status | upload <exam.json> | criteria <exam.json> --exam [--yes] | assign --student --exam --at [--minutes] [--yes] | delete --exam [--yes] | link --exam --url https://… [--yes] | pause --student --exam [--at] [--add минуты] [--yes]\n'
   + '| history add --student --date ГГГГ-ММ-ДД --title --scores "<20 значений>" --test [--yes] | history list --student | history delete --student --id [--yes]\n'
   + 'Адрес сервера по умолчанию — боевой. Для проверок всегда указывай --api http://127.0.0.1:8090/api';
 const raw = process.argv.slice(2), cmd = raw.shift();
@@ -82,7 +83,7 @@ catch { die('--api должен быть адресом вида https://хос�
 const IS_LOCAL = LOOPBACK.test(new URL(API).hostname);
 const LINK = opt('link-file', join(homedir(), 'ege-teacher-link.txt'));
 
-const WRITES = ['upload', 'assign', 'delete', 'link', 'pause'];
+const WRITES = ['upload', 'criteria', 'assign', 'delete', 'link', 'pause'];
 if (WRITES.includes(cmd)) console.log('Сервер: ' + HOST + (IS_LOCAL ? ' (локальный, для проверки)' : ' (БОЕВОЙ)'));
 if (cmd === 'history' && pos[0] !== 'list') console.log('Сервер: ' + HOST + (IS_LOCAL ? ' (локальный, для проверки)' : ' (БОЕВОЙ)'));
 
@@ -124,6 +125,23 @@ async function people() {
   return users.filter((u) => u.active !== false).map((u) => ({ id: u.id, name: u.name || u.login, login: u.login, lead: !!prof[u.id] && !prof[u.id].mine }));
 }
 
+// Validate local sources before opening a session or making any catalog writes.
+let source = null;
+if (cmd === 'upload' || cmd === 'criteria') {
+  const file = pos[0];
+  if (!file || pos.length > 1 || (cmd === 'criteria' && !opt('exam'))) {
+    die('Укажи: ' + (cmd === 'upload' ? 'upload <exam.json>' : 'criteria <exam.json> --exam <номер> [--yes]'), 2);
+  }
+  try { source = JSON.parse(readFileSync(file, 'utf8')); } catch { die('Не прочитал файл как JSON: ' + file); }
+  const validation = checkExam(source);
+  validation.warnings.forEach((warning) => console.log('ВНИМАНИЕ: ' + warning));
+  if (validation.errors.length) {
+    validation.errors.forEach((error) => console.log('ОШИБКА: ' + error));
+    die('В файле есть ошибки (' + validation.errors.length + ').');
+  }
+  if (cmd === 'criteria' && !Object.keys(source.grading || {}).length) die('В файле нет критериев grading.');
+}
+
 await login();
 
 if (cmd === 'exams') {
@@ -142,18 +160,36 @@ if (cmd === 'exams') {
   });
   if (!asg.length) console.log('Назначений нет.');
 } else if (cmd === 'upload') {
-  const file = pos[0]; if (!file || pos.length > 1) die('Укажи один файл: upload <exam.json>', 2);
-  let exam; try { exam = JSON.parse(readFileSync(file, 'utf8')); } catch { die('Не прочитал файл как JSON: ' + file); }
-  const r = checkExam(exam);
-  r.warnings.forEach((w) => console.log('ВНИМАНИЕ: ' + w));
-  if (r.errors.length) { r.errors.forEach((e) => console.log('ОШИБКА: ' + e)); die('Не загружаю: в файле есть ошибки (' + r.errors.length + ').'); }
+  const exam = source;
   const before = await exams();
   if (before.some((e) => e.title.trim().toLowerCase() === exam.title.trim().toLowerCase())) die('Пробник с названием «' + exam.title + '» уже есть. Смени название.');
-  const res = await call('POST', '/collections/exams/records', { title: exam.title, full: !!exam.full, tasks: exam.tasks, key: exam.key });
+  const res = await call('POST', '/collections/exams/records', {
+    title: exam.title, full: !!exam.full, tasks: exam.tasks, key: exam.key, ...(exam.grading ? { grading: exam.grading } : {}),
+  });
   if (res.status === 413) die('Сервер отклонил размер файла (413): на сервере не применена настройка Caddy из backend/README.md.');
   if (res.status !== 200 || !res.json || !res.json.id) die('Сервер ответил ' + res.status + '. Ничего не загружено.');
   const after = await exams(), idx = after.findIndex((e) => e.id === res.json.id);
-  console.log('Загружено: ' + (idx >= 0 ? '№' + (idx + 1) + ' · ' : '') + '«' + exam.title + '» (' + r.stats.short + ' + ' + r.stats.long + ' заданий). Ученики его не видят, пока ты не назначишь.');
+  const long = exam.tasks.filter((task) => task.kind === 'long').length;
+  console.log('Загружено: ' + (idx >= 0 ? '№' + (idx + 1) + ' · ' : '') + '«' + exam.title + '» (' + (exam.tasks.length - long) + ' + ' + long + ' заданий). Ученики его не видят, пока ты не назначишь.');
+} else if (cmd === 'criteria') {
+  const list = await exams(), selected = pickExam(list, opt('exam'), (x) => x.title);
+  if (selected.error) die('Пробник: ' + selected.error);
+  const path = '/collections/exams/records/' + encodeURIComponent(selected.item.id);
+  const target = await call('GET', path + '?fields=tasks,key,grading');
+  if (target.status !== 200 || !Array.isArray(target.json?.tasks) || !target.json.key) die('Не удалось прочитать задания пробника.');
+  const numbers = Object.keys(source.grading);
+  for (const n of numbers) {
+    const local = source.tasks.find((t) => String(t.n) === n);
+    const live = target.json.tasks.find((t) => String(t.n) === n);
+    if (!live || live.kind !== 'long' || live.cond !== local.cond || live.max !== local.max || target.json.key[n]?.a !== source.key[n]?.a) {
+      die('Задание ' + n + ' в файле и каталоге различается. Критерии не обновлены.');
+    }
+  }
+  console.log('Критерии: «' + selected.item.title + '», задания ' + numbers.join(', ') + '.');
+  if (!flag('yes')) die('Проверка без записи. Для сохранения добавь --yes.', 3);
+  const result = await call('PATCH', path, { grading: { ...target.json.grading, ...source.grading } });
+  if (result.status !== 200) die('Сервер ответил ' + result.status + '. Критерии не обновлены.');
+  console.log('Критерии сохранены.');
 } else if (cmd === 'assign') {
   const [list, ppl] = await Promise.all([exams(), people()]);
   const s = pickOne(ppl, opt('student'), (p) => p.name), e = pickExam(list, opt('exam'), (x) => x.title);

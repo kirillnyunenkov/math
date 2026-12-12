@@ -371,6 +371,19 @@
     }
     Object.keys(x.key).forEach(function (n) { if (!seen[n]) warnings.push('В key есть ответ для задания ' + n + ', а самого задания нет.'); });
 
+    if (x.grading !== undefined) {
+      if (!x.grading || typeof x.grading !== 'object' || Array.isArray(x.grading)) {
+        errors.push('Критерии grading: объект с текстом по номерам заданий второй части.');
+      } else {
+        const longNumbers = new Set(x.tasks.filter((t) => t && t.kind === 'long').map((t) => String(t.n)));
+        Object.entries(x.grading).forEach(function ([n, criteria]) {
+          if (!longNumbers.has(n)) errors.push('Критерии для задания ' + n + ': укажи номер задания второй части.');
+          else if (!nonEmpty(criteria) || criteria.length > 6000) errors.push('Критерии для задания ' + n + ': нужен текст до 6000 символов.');
+        });
+        if (jsonBytes(x.grading) > 300000) errors.push('Размер критериев больше допустимого.');
+      }
+    }
+
     if (jsonBytes(x.tasks) > MAX_TASKS_JSON) errors.push('Размер условий заданий больше допустимого (картинки лучше ужать).');
     if (jsonBytes(x.key) > MAX_KEY_JSON) errors.push('Размер ключа (ответы и решения) больше допустимого.');
     return done();
