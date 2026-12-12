@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,7 @@ const MIG = join(HERE, '../pb_migrations'), HOOKS = join(HERE, '../pb_hooks');
 // other suites use 8097-8099; a local dev PocketBase uses 8090
 const PORT = 8094, STUB_PORT = 8095, B = `http://127.0.0.1:${PORT}/api`;
 const SECRET = 'whsecret', TEACHER_CHAT = '555';
+const AI_HEADERS = { 'X-Exam-AI-Token': 'test-exam-worker-token' };
 let dir, proc, stub;
 const sent = [], tok = {};
 // Stub controls: `slow[chat]` delays the answer (ms); a chat in `down` gets 403
@@ -90,13 +91,21 @@ before(async () => {
     });
   }).listen(STUB_PORT, '127.0.0.1');
   dir = mkdtempSync(join(tmpdir(), 'pbex-'));
+  const credentials = join(dir, 'credentials');
+  const environmentAuth = process.env.EXAM_AI_TEST_AUTH === 'environment';
+  if (!environmentAuth) {
+    mkdirSync(credentials);
+    writeFileSync(join(credentials, 'token'), AI_HEADERS['X-Exam-AI-Token'] + '\n', { mode: 0o600 });
+  }
   const args = ['--dir', join(dir, 'pb_data'), '--migrationsDir', MIG];
   execFileSync(PB, ['migrate', 'up', ...args]);
   execFileSync(PB, ['superuser', 'upsert', 'root@test.local', 'rootpassword123', ...args]);
   proc = spawn(PB, ['serve', '--http', `127.0.0.1:${PORT}`, ...args, '--hooksDir', HOOKS], {
     stdio: 'ignore',
     env: { ...process.env, TG_API: `http://127.0.0.1:${STUB_PORT}`, TG_BOT_TOKEN: 'test',
-      TG_WEBHOOK_SECRET: SECRET, TEACHER_TG_ID: TEACHER_CHAT },
+      TG_WEBHOOK_SECRET: SECRET, TEACHER_TG_ID: TEACHER_CHAT,
+      EXAM_AI_WORKER_TOKEN: environmentAuth ? AI_HEADERS['X-Exam-AI-Token'] : '',
+      CREDENTIALS_DIRECTORY: credentials },
   });
   for (let i = 0; i < 50; i++) {
     try { if ((await fetch(B + '/health')).ok) break; } catch {}
@@ -113,6 +122,82 @@ before(async () => {
   tok.teacher = (await login('teacher', pw)).token;
 });
 after(() => { proc?.kill(); stub?.close(); rmSync(dir, { recursive: true, force: true }); });
+
+test('AI drafts are leased once, validate criteria and stay private', async () => {
+  const task14 = { n: 14, kind: 'long', max: 3, cond: '<p>Решите уравнение x = 2.</p>' };
+  const exam = await req('POST', '/collections/exams/records', tok.teacher, {
+    title: 'Пробник для теста ИИ', tasks: [...TASKS, task14],
+    key: { ...KEY, 14: { a: '<p>x = 2</p>' } },
+    grading: { 13: '2 балла за обоснованное решение. 0 баллов за ответ без объяснения.' },
+  });
+  assert.equal(exam.status, 200);
+  const s = await student(7000000991);
+  const id = (await assign(s.id, exam.json.id, nowS() - 10, 600)).json.id;
+  const ai = token => req('GET', `/ege/exams/${id}/ai-review`, token);
+  const claim = () => req('POST', '/ege/exams/ai/claim', null, {}, AI_HEADERS);
+
+  assert.deepEqual((await ai(tok.teacher)).json, { status: 'unavailable', tasks: {} });
+  assert.equal((await ai(s.token)).status, 403);
+  assert.equal((await req('POST', '/ege/exams/ai/claim', tok.teacher, {})).status, 403);
+  assert.deepEqual((await claim()).json, { job: null });
+  await view(id, s.token);
+  const site = await upload(id, s.token, 13);
+  assert.equal(site.status, 200);
+  assert.equal((await botHook(photoUpdate(s.chat))).status, 200);
+  await post(id, 'finish', s.token);
+  assert.equal((await post(id, 'done', s.token)).status, 200);
+  await view(id, s.token);
+  assert.deepEqual((await ai(tok.teacher)).json, { status: 'pending', tasks: {} });
+  const list = await req('GET', '/collections/exam_ai_reviews/records', tok.su);
+  assert.equal(list.json.totalItems, 1);
+  const [rec] = list.json.items;
+  assert.equal((await req('GET', `/collections/exam_ai_reviews/records/${rec.id}`, tok.teacher)).status, 403);
+  const makeAvailable = () => req('PATCH', `/collections/exam_ai_reviews/records/${rec.id}`, tok.su, { available: nowS() - 1 });
+  await makeAvailable();
+  const claims = await Promise.all([claim(), claim()]);
+  assert.ok(claims.every(r => r.status === 200));
+  const [job] = claims.map(r => r.json.job).filter(Boolean);
+  assert.equal(claims.filter(r => r.json.job).length, 1);
+  assert.equal(job.id, rec.id);
+  assert.deepEqual(job.tasks, [
+    { n: 13, max: 2, condition: TASKS[2].cond, answer: KEY[13].a, criteria: exam.json.grading[13] },
+    { n: 14, max: 3, condition: task14.cond, answer: '<p>x = 2</p>' },
+  ]);
+  assert.equal(job.photos.length, 2);
+  assert.deepEqual(job.photos.find(p => p.n === 13), { id: site.json.id, n: 13 });
+  assert.ok(job.photos.some(p => p.n === null));
+  const headers = { ...AI_HEADERS, 'X-Exam-AI-Lease': job.lease };
+  const photoUrl = `${B}/ege/exams/ai/${job.id}/photos/${site.json.id}`;
+  assert.equal((await fetch(photoUrl)).status, 403);
+  assert.equal((await fetch(`${B}/ege/exams/ai/${job.id}/photos/${s.id}`, { headers })).status, 404);
+  const photo = await fetch(photoUrl, { headers });
+  assert.equal(photo.status, 200);
+  assert.equal(photo.headers.get('content-type'), 'image/png');
+  assert.deepEqual(Buffer.from(await photo.arrayBuffer()), PNG);
+
+  const finish = (body, auth = headers) => req('POST', `/ege/exams/ai/${job.id}/finish`, null, body, auth);
+  const graded = { status: 'graded', pts: 2, comment: 'Обосновал ответ.' };
+  const noCriteria = { status: 'no_criteria', reason: 'Нет критериев.', comment: 'Ответ виден на фото.' };
+  assert.equal((await finish({ status: 'ready', tasks: { 13: { ...graded, pts: 3 }, 14: noCriteria } })).status, 400);
+  assert.equal((await finish({ status: 'ready', tasks: { 13: graded, 14: graded } })).status, 400);
+  assert.equal((await finish({ status: 'defer', delay: 600 })).status, 200);
+  assert.equal((await fetch(photoUrl, { headers })).status, 409);
+  assert.deepEqual((await claim()).json, { job: null });
+  assert.equal((await req('GET', `/collections/exam_ai_reviews/records/${rec.id}`, tok.su)).json.attempts, 0);
+  await makeAvailable();
+  const next = (await claim()).json.job;
+  assert.notEqual(next.lease, job.lease);
+  const finalHeaders = { ...AI_HEADERS, 'X-Exam-AI-Lease': next.lease };
+  assert.equal((await finish({ status: 'ready', tasks: { 13: graded, 14: noCriteria } }, finalHeaders)).status, 200);
+  assert.deepEqual((await ai(tok.teacher)).json, { status: 'ready', tasks: { 13: graded, 14: noCriteria } });
+  const studentView = (await view(id, s.token)).json;
+  assert.equal(studentView.phase, 'submitted');
+  assert.equal(studentView.part2, undefined);
+  assert.equal(studentView.grading, undefined);
+  assert.equal(studentView.ai, undefined);
+  assert.equal((await rowOf(id)).checked, 0);
+  assert.equal(said(s.chat, 'проверен'), 0);
+});
 
 test('exams are readable and writable by the teacher only', async () => {
   const id = await mkExam();

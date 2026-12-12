@@ -5,6 +5,7 @@ const Core = require(`${__hooks}/lib/exam-core.js`);
 const Ans = require(`${__hooks}/lib/answers-core.js`);
 const Hist = require(`${__hooks}/lib/exam-history-core.js`);
 const tg = require(`${__hooks}/tg.js`);
+const AI = require(`${__hooks}/exam-ai.js`);
 
 // Texts the bot sends. Edit here; no other code depends on the wording.
 const TEXT = {
@@ -262,10 +263,12 @@ function settle(rec, exam, t) {
     if (r.getInt("settled") || Core.phase(shape(r), t) !== "submitted") return false;
     const g = Ans.gradePart1(tasks, key, J(r, "answers", {}));
     r.set("p1", g.p1); r.set("ok", g.ok); r.set("settled", t);
-    if (!tx.countRecords("exam_photos", $dbx.hashExp({ assignment: r.id }))) {
+    const hasPhotos = tx.countRecords("exam_photos", $dbx.hashExp({ assignment: r.id })) > 0;
+    if (!hasPhotos) {
       r.set("checked", t);
       autoChecked = true;
     }
+    AI.enqueue(tx, r.id, tasks, hasPhotos, t);
     did = true;
   });
   if (did) {

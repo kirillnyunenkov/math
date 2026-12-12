@@ -298,3 +298,44 @@ Telegram's status. The sign-in code is masked and the button link is never store
     ssh root@185.249.154.78 'chown egeapi: /opt/ege-api/pb_migrations/1790800013_bot_messages.js /opt/ege-api/pb_hooks/tg.js && systemctl restart ege-api && sleep 2 && systemctl is-active ege-api'
 
 The journal starts empty: earlier messages were not recorded.
+
+## Teacher-only Codex drafts
+
+After a new submission settles, PocketBase queues the long tasks and their photos.
+The worker uses the existing Codex CLI sign-in of the VPS account
+`umbrella-codex`. It checks the current included allowance before starting a
+run, defers work when it can't confirm sufficient allowance, and runs without
+Platform API keys. Disable automatic credit purchases for the account before
+enabling unattended runs. Build and verify with the current Codex CLI and Python
+3 with Pillow and `rsvg-convert`.
+
+The teacher sees draft scores and comments in the check page. A score needs an
+explicit criterion for that problem. The optional `grading` object in an exam
+source maps second-part task numbers to these criteria as plain text. The
+existing upload command stores it privately. Use
+`node tools/exam_api.mjs criteria <exam.json> --exam <number>` for a catalog
+entry. It checks the conditions, answers, and maxima against the existing
+entry. Add `--yes` after inspecting the matched tasks. Results are not
+published by the worker.
+
+To deploy:
+
+1. Back up the database and files using `ege-api-backup.service`, and save a
+   copy of the active hooks and service configuration for rollback.
+2. Install the new hook and migration and copy the worker to
+   `/opt/ege-api/worker/exam_ai_worker.py`. Install the worker service from
+   `deploy/ege-exam-ai.service`.
+3. As root, generate a fresh shared credential without displaying plaintext.
+   For a new installation, use
+   `openssl rand -hex 32 | systemd-creds encrypt --with-key=host --name=token - /etc/ege-exam-ai.token.cred`
+   with a restrictive umask. Keep the encrypted credential root-only.
+   Install `deploy/ege-api-exam-ai.conf` under `/etc/systemd/system/ege-api.service.d/`.
+4. Reload systemd, restart the API, verify the migration and normal API
+   health, then enable and start `ege-exam-ai.service`. Verify that the
+   running worker can call the authenticated internal queue and complete a
+   synthetic review. Never use a real student's work as a deployment check.
+
+To pause new reviews, stop the worker and remove the API drop-in from the
+active configuration, then reload systemd and restart the API. Existing
+drafts and jobs stay in the database. Restore the backed-up hooks if the API
+itself must be rolled back. Leave the additive database migration in place.

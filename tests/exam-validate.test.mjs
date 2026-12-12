@@ -13,6 +13,16 @@ test('the sample exam is valid and counted', () => {
   assert.deepEqual(r.stats, { short: 2, long: 1 });
 });
 
+test('private criteria are optional and accepted only for a long task', () => {
+  const x = sample();
+  x.grading = { 13: '2 балла за оба пункта. 1 балл за верный пункт а).' };
+  assert.deepEqual(errs(x), []);
+  for (const grading of [{ 1: 'Short task' }, { 99: 'Unknown' }, { 13: '  ' }, { 13: [] }, []]) {
+    x.grading = grading;
+    assert.ok(errs(x).some((error) => /критери/i.test(error)), JSON.stringify(grading));
+  }
+});
+
 test('structure errors are reported with the task number', () => {
   let x = sample(); x.title = '';
   assert.ok(errs(x).some((e) => /название/i.test(e)));

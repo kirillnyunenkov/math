@@ -294,6 +294,9 @@
   .ck-row .fld.grow{flex:1 1 280px;}
   .ck-row textarea{resize:vertical;min-height:88px;}
   .ck-row textarea:disabled,.ck-row select:disabled{opacity:.6;}
+  .ck-ai{padding:var(--s3) var(--s4);margin:var(--s3) 0 var(--s4);border-left:3px solid var(--accent-line);background:var(--accent-soft);font-size:var(--fs-sm);}
+  .ck-ai .toolbar{margin:0;}
+  .ck-ai p{white-space:pre-wrap;overflow-wrap:anywhere;margin:var(--s2) 0 0;}
   .ck-pre{white-space:pre-wrap;overflow-wrap:anywhere;}
   .ck-cond img{max-width:100%;height:auto;filter:var(--img-filter);}
   .ck-p1 tr:has(+ .c-cond-row) td{border-bottom:0;padding-bottom:0;}
@@ -414,7 +417,7 @@
 <script src="sync-core.js?v=119"></script>
 <script src="stats-core.js?v=119"></script>
 <script src="exam-core.js?v=119"></script>
-<script src="exam-panel-core.js?v=119"></script>
+<script src="exam-panel-core.js?v=123"></script>
 <script src="exam-validate.js?v=119"></script>
 <script src="exam-history-core.js?v=119"></script>
 <script src="exam-my-view.js?v=119"></script>
@@ -434,6 +437,7 @@ const taskTitle=n=>(TASKS.find(t=>t.n===n)||{}).title||('Задание '+n);
 
 async function api(path,opt){opt=opt||{};
   const r=await fetch(API+path,{method:opt.method||'GET',body:opt.body&&JSON.stringify(opt.body),
+    cache:opt.cache,signal:opt.signal,
     headers:Object.assign({'content-type':'application/json'},auth&&!opt.anon?{Authorization:auth.token}:{})});
   let json=null;try{json=await r.json();}catch(e){}
   if(r.status===401&&!opt.anon){expire();throw new Error('401');}
@@ -1351,6 +1355,72 @@ function ckUpdateScore(){
   blocks.forEach(el=>{el.innerHTML=html;});
 }
 
+const CK_AI_STATUS={
+  pending:'Автопроверка в очереди.', running:'ИИ проверяет фото второй части.',
+  ready:'Автопроверка завершена. Рекомендации под заданиями.',
+  failed:'Автопроверка не удалась. Проверь работу вручную.', skipped:'Для этой работы доступна ручная проверка.',
+};
+const CK_AI_TASK_STATUS={
+  unreadable:'Снимок не удалось прочитать.', missing:'Фото решения отсутствует.',
+  no_criteria:'Для балла нужны критерии задания.', needs_review:'Задание нужно проверить вручную.',
+  unsafe_input:'Снимок пропущен. Проверь, есть ли на нём личные данные или посторонний текст.',
+};
+function ckAiTaskHtml(result,max,i){
+  const {status,pts,comment,reason}=result;
+  const title=status==='graded'?`ИИ предлагает ${pts} из ${max}`:own(CK_AI_TASK_STATUS,status);
+  const apply=comment?(pts===null?'Подставить комментарий':'Подставить балл и комментарий'):pts===null?'':'Подставить балл';
+  return `<div class="toolbar"><strong class="grow">${esc(title)}</strong>
+    ${apply?`<button type="button" class="btn quiet" data-act="check-ai-apply" data-index="${i}">${apply}</button>`:''}</div>
+    ${reason&&reason!==comment?`<p>${esc(reason)}</p>`:''}${comment?`<p>${esc(comment)}</p>`:''}
+    ${apply?'<p class="muted" data-ck-ai-applied role="status" hidden></p>':''}`;
+}
+// Poll only the advisory results. A response never redraws a grade field or a draft.
+async function ckPollAi(page,alive){
+  if(!alive()||ck!==page)return;
+  const label=app.querySelector('[data-ck-ai-status]');
+  if(!label)return;
+  const retry=()=>setTimeout(()=>ckPollAi(page,alive),8000);
+  if(document.hidden){retry();return;}
+  const controller=new AbortController();
+  const deadline=setTimeout(()=>controller.abort(),10000);
+  let r;
+  try{r=await api(`/ege/exams/${page.id}/ai-review`,{cache:'no-store',signal:controller.signal});}
+  catch(e){if(e.message==='401')return;}
+  finally{clearTimeout(deadline);}
+  if(!alive()||ck!==page)return;
+  const status=own(r?.json,'status');
+  if(r?.status===404||status==='unavailable'){label.hidden=true;return;}
+  label.hidden=false;
+  const line=own(CK_AI_STATUS,status);
+  if(r?.status===200&&line){
+    if(label.textContent!==line)label.textContent=line;
+    if(status==='pending'||status==='running'){retry();return;}
+    page.ai=page.long.map((task,i)=>{
+      const result=ExamPanelCore.aiTaskReview(own(r.json.tasks,task.n),task.max);
+      const box=app.querySelector(`[data-ck-ai="${i}"]`);
+      if(result&&box){box.innerHTML=ckAiTaskHtml(result,task.max,i);box.hidden=false;}
+      return result;
+    });
+    return;
+  }
+  label.textContent='Не удалось загрузить автопроверку.';
+  if(!r||r.status>=500||r.status===429)retry();
+}
+function ckAiApply(button){
+  if(sending||!ck||location.hash!=='#/check/'+ck.id)return;
+  const i=Number(button.dataset.index);
+  const result=ck.ai[i];
+  const pts=app.querySelector(`[data-ck-pts="${i}"]`),note=app.querySelector(`[data-ck-note="${i}"]`);
+  if(!result||!pts||!note||pts.disabled||note.disabled)return;
+  if(result.pts!==null)pts.value=String(result.pts);
+  if(result.comment)note.value=result.comment;
+  ckDraftSave();
+  ckUpdateScore();
+  const applied=button.closest('[data-ck-ai]').querySelector('[data-ck-ai-applied]');
+  applied.hidden=false;
+  applied.textContent='Подставлено в черновик.';
+}
+
 async function renderCheck(id){
   const gen=++ckGen,alive=()=>gen===ckGen&&location.hash==='#/check/'+id;
   if(ckShown!==id)app.innerHTML='<p class="center muted">Загружаю работу…</p>';
@@ -1402,6 +1472,7 @@ async function renderCheck(id){
     <div class="toolbar"><h2 class="grow">${esc(title)} · ${esc(nameOf(a.user))} ${chipFor(ph)}</h2></div>
     <p class="lead">Начало: ${T(start)} (по Москве) · на работу ${Math.round(dur/60)} мин · ${numOr(a.opened,0)>0?'открыл: '+T(a.opened):'не открывал'}${numOr(a.finished,0)>0?' · завершил досрочно: '+T(a.finished):''}${numOr(a.photos_done,0)>0?' · закончил с фото: '+T(a.photos_done):''}</p>
     ${ready?'<div class="ck-score" data-ck-score></div>':''}
+    ${ready&&long.length?'<p class="muted" data-ck-ai-status role="status" hidden></p>':''}
     ${solUrl?`<p><a class="btn quiet" href="${esc(solUrl)}" target="_blank" rel="noopener noreferrer">Решения пробника ↗</a></p>`:''}
     ${phs?'':'<p class="muted">Не удалось обновить список фото.</p>'}
     ${ready?'':`<div class="panel"><p class="muted" role="status">${notReady}</p></div>`}
@@ -1422,6 +1493,7 @@ async function renderCheck(id){
       return `<div class="panel" data-ck="${i}"><h3>Задание ${esc(t.n)} <span class="muted">· максимум ${esc(max)}</span></h3>
         <details><summary>Условие и верный ответ</summary>${examHtml(t.cond,'условии','ck-cond')}<p><b>Ответ:</b></p>${examHtml(txt(keyOf(t.n).a),'ответе')}</details>
         <div class="ex-ph">${ps.length?ps.map(p=>phThumb(p,tok,`Фото решения, задание ${t.n}`)).join(''):`<p class="muted">${botPh.length?'К этому заданию фото на сайте нет. Смотри блок «Фото, присланные боту» ниже.':'Фото нет.'}</p>`}</div>
+        ${ready?`<div class="ck-ai" data-ck-ai="${i}" hidden></div>`:''}
         <div class="ck-fb" data-ck-fb="${i}"><h4>Фото к комментарию <span class="muted">· ученик увидит их после проверки</span></h4>
           <div class="ex-ph ck-fb-list" data-fb-list="${i}">${fbItems(fb.filter(p=>String(p.n)===t.n),tok)}</div>
           <div class="ck-fb-act"><button type="button" class="btn quiet" data-fbadd="${i}" ${ready?'':'disabled'}>Добавить фото</button>
@@ -1439,7 +1511,7 @@ async function renderCheck(id){
     <div class="toolbar"><p class="ck-msg grow${ckNote&&ckNote.id===id&&ckNote.bad?' bad':ckNote&&ckNote.id===id?' good':''}" id="ck-msg" role="status">${ckNoteHtml(id)}</p>
       <button class="btn" data-act="check-send" data-id="${esc(id)}" ${ready?'':'disabled'}>${a.checked?'Сохранить изменения':'Проверено, отправить ученику'}</button></div>
     <p class="muted ck-note">Ученик получит сообщение в Telegram при первой проверке.${a.checked?' Повторное сохранение только обновляет баллы и комментарии.':''}</p>`;
-  ck={id,tasks,long,p1,full:e.full===true,checked:!!a.checked,savedPts:ExamCore.total(tasks,p1,part2).pts,fb:fb.slice()};
+  ck={id,tasks,long,p1,full:e.full===true,checked:!!a.checked,savedPts:ExamCore.total(tasks,p1,part2).pts,fb:fb.slice(),ai:[]};
   ckShown=id;
   const dr=P.readDraft(ckStore(),P.draftKey(id));
   if(dr&&ready&&P.draftDiffers(dr,part2)){
@@ -1455,6 +1527,7 @@ async function renderCheck(id){
   // only the teacher's own HTML is typeset; student answers stay plain text
   if(window.renderMathInElement)app.querySelectorAll('.tex').forEach(el=>{try{renderMathInElement(el,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}],throwOnError:false});}catch(err){}});
   if(keepY!==null){window.scrollTo(0,keepY);keepY=null;}
+  if(ready&&long.length)ckPollAi(ck,alive);
 }
 const ckErr=st=>st===409?'Работа ещё не сдана. Баллы можно будет поставить после сдачи.'
   :st===400?'Проверь баллы: целые числа от нуля до максимума.'
@@ -1551,6 +1624,7 @@ document.addEventListener('click',e=>{
   else if(a==='vdel')delVariant(b.dataset.user,id);
   else if(a==='vdel-go')delVariantGo(b.dataset.user,id);
   else if(a==='open-check')location.hash='#/check/'+id;
+  else if(a==='check-ai-apply')ckAiApply(b);
   else if(a==='check-send')checkSend(id,b);
   else if(a==='assign')assignSheet({exam:b.dataset.exam,user:b.dataset.user});
   else if(a==='past-go')pastGo(b);

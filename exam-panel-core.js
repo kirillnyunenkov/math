@@ -61,6 +61,22 @@
 
   const PHASE_TEXT = { scheduled: 'назначен', open: 'идёт', photos: 'фото', submitted: 'ждёт проверки', checked: 'проверен', missed: 'пропущен', paused: 'на паузе' };
 
+  const AI_TASK_STATUSES = new Set(['graded', 'unreadable', 'missing', 'no_criteria', 'needs_review', 'unsafe_input']);
+  function aiTaskReview(data, max) {
+    if (!data || !AI_TASK_STATUSES.has(data.status)) return null;
+    const text = (value) => typeof value === 'string' ? value.trim().slice(0, 2000) : '';
+    const { status, pts } = data;
+    if (status === 'graded' && (!Number.isInteger(pts) || pts < 0 || pts > max)) {
+      return { status: 'needs_review', pts: null, comment: '', reason: '' };
+    }
+    return {
+      status,
+      pts: status === 'graded' ? pts : null,
+      comment: status === 'graded' || status === 'no_criteria' ? text(data.comment) : '',
+      reason: status === 'unsafe_input' ? '' : text(data.reason),
+    };
+  }
+
   /* A draft of the check form (points and comments typed but not yet sent): kept in the teacher's own browser so that
      "back", a link, or an expired sign-in does not lose it. Read back defensively: only numeric task keys, whole points
      0..100, comments up to the 2000 characters the server takes. */
@@ -130,7 +146,7 @@
   }
 
   const api = { mockReminders: mockReminders, heldReminders: heldReminders, moscowDayToTs: moscowDayToTs, tsToMoscowDay: tsToMoscowDay, moscowInputToTs: moscowInputToTs, tsToMoscowInput: tsToMoscowInput, activitySummary: activitySummary,
-    fmtSec: fmtSec, PHASE_TEXT: PHASE_TEXT,
+    fmtSec: fmtSec, PHASE_TEXT: PHASE_TEXT, aiTaskReview: aiTaskReview,
     draftKey: draftKey, readDraft: readDraft, writeDraft: writeDraft, draftDiffers: draftDiffers };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ExamPanelCore = api;

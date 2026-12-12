@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const P = createRequire(import.meta.url)('../exam-panel-core.js');
 
+test('AI review keeps an explicit zero and defensive text limits', () => {
+  assert.deepEqual(P.aiTaskReview({ status: 'graded', pts: 0, comment: '  Ошибка в знаке. ', reason: 'x'.repeat(2100) }, 2), {
+    status: 'graded', pts: 0, comment: 'Ошибка в знаке.', reason: 'x'.repeat(2000),
+  });
+});
+
+test('AI review cannot turn ambiguous, malformed, or unscored work into points', () => {
+  for (const pts of [undefined, null, '1', 1.5, 3, -1]) {
+    assert.deepEqual(P.aiTaskReview({ status: 'graded', pts, comment: 'Опасный черновик' }, 2), {
+      status: 'needs_review', pts: null, comment: '', reason: '',
+    });
+  }
+  assert.deepEqual(P.aiTaskReview({ status: 'no_criteria', pts: 0, comment: 'Проверь знак.' }, 2), {
+    status: 'no_criteria', pts: null, comment: 'Проверь знак.', reason: '',
+  });
+  assert.deepEqual(P.aiTaskReview({ status: 'unreadable', pts: 0, comment: 'Не копировать' }, 2), {
+    status: 'unreadable', pts: null, comment: '', reason: '',
+  });
+  assert.equal(P.aiTaskReview({ status: '__proto__', pts: 2 }, 2), null);
+});
+
 test('a datetime-local value is read as Moscow time, whatever the machine zone is', () => {
   assert.equal(P.moscowInputToTs('2026-10-09T18:00'), 1791558000);          // 15:00 UTC
   assert.equal(P.moscowInputToTs('2026-10-10T00:05'), 1791579900);

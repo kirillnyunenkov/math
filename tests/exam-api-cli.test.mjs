@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -235,5 +235,44 @@ test('link: dry run writes nothing, --yes patches only solution_url', async () =
     const ok = await run(['link', '--exam', '1', '--url', 'https://youtu.be/abc', '--yes', ...base]);
     assert.equal(ok.code, 0, ok.out);
     assert.ok(hits.includes('PATCH /api/collections/exams/records/e1 {"solution_url":"https://youtu.be/abc"}'), hits.join('\n'));
+  } finally { srv.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('criteria only update the matching long tasks and support dry-run', async () => {
+  const exam = JSON.parse(readFileSync(new URL('./fixtures/exam-sample.json', import.meta.url), 'utf8'));
+  const published = { ...exam, id: 'e1', grading: {} };
+  const writes = [];
+  const srv = createServer(async (req, res) => {
+    res.setHeader('content-type', 'application/json');
+    const path = req.url.split('?')[0];
+    if (path.endsWith('/auth-with-password')) return res.end(JSON.stringify({ token: 'stub', record: { role: 'teacher' } }));
+    if (path.endsWith('/collections/exams/records')) return res.end(JSON.stringify({ items: [published] }));
+    if (path.endsWith('/collections/exams/records/e1') && req.method === 'GET') return res.end(JSON.stringify(published));
+    if (path.endsWith('/collections/exams/records/e1') && req.method === 'PATCH') {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      writes.push(JSON.parse(body));
+      return res.end('{}');
+    }
+    res.statusCode = 404; res.end('{}');
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const dir = mkdtempSync(join(tmpdir(), 'exam-criteria-test-'));
+  try {
+    const link = join(dir, 'link.txt'), file = join(dir, 'exam.json');
+    writeFileSync(link, 'http://localhost:3456/teacher.html#/login/teacher.StubSecret1\n');
+    const grading = { 13: 'Учебный пример критерия.' };
+    writeFileSync(file, JSON.stringify({ ...exam, grading }));
+    const args = ['criteria', file, '--exam', '1', '--api', 'http://127.0.0.1:' + srv.address().port + '/api', '--link-file', link];
+    const dry = await run(args);
+    assert.equal(dry.code, 3, dry.out);
+    assert.deepEqual(writes, []);
+    const apply = await run([...args, '--yes']);
+    assert.equal(apply.code, 0, apply.out);
+    assert.deepEqual(writes, [{ grading }]);
+    published.tasks = published.tasks.map((task) => task.n === 13 ? { ...task, cond: '<p>Other question.</p>' } : task);
+    const wrong = await run([...args, '--yes']);
+    assert.equal(wrong.code, 1, wrong.out);
+    assert.equal(writes.length, 1);
   } finally { srv.close(); rmSync(dir, { recursive: true, force: true }); }
 });
