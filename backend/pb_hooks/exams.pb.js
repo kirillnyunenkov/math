@@ -21,6 +21,10 @@ routerAdd("GET", "/api/ege/exams/{id}/photos", (e) => require(`${__hooks}/exams.
 routerAdd("POST", "/api/ege/exams/{id}/photos", (e) => require(`${__hooks}/exams.js`).addPhoto(e));
 routerAdd("DELETE", "/api/ege/exams/{id}/photos/{pid}", (e) => require(`${__hooks}/exams.js`).delPhoto(e));
 routerAdd("POST", "/api/ege/exams/{id}/check", (e) => require(`${__hooks}/exams.js`).check(e));
+routerAdd("GET", "/api/ege/exams/{id}/ai-review", (e) => require(`${__hooks}/exam-ai.js`).review(e));
+routerAdd("POST", "/api/ege/exams/ai/claim", (e) => require(`${__hooks}/exam-ai.js`).claim(e));
+routerAdd("GET", "/api/ege/exams/ai/{id}/photos/{pid}", (e) => require(`${__hooks}/exam-ai.js`).photo(e));
+routerAdd("POST", "/api/ege/exams/ai/{id}/finish", (e) => require(`${__hooks}/exam-ai.js`).finish(e));
 // The same work the cron does, callable on demand (tests, a manual kick).
 routerAdd("POST", "/api/ege/exams/tick", (e) => {
   if (!e.hasSuperuserAuth()) return e.json(403, { message: "forbidden" });
