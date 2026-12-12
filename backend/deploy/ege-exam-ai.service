@@ -7,11 +7,11 @@ ConditionPathExists=/etc/ege-exam-ai.token.cred
 [Service]
 Type=simple
 User=umbrella-codex
-WorkingDirectory=/opt/ege-api
+WorkingDirectory=/opt/ege-exam-ai
 Environment=EGE_EXAM_AI_CODEX=/home/umbrella-codex/.local/bin/codex
 Environment=PYTHONDONTWRITEBYTECODE=1
 LoadCredentialEncrypted=token:/etc/ege-exam-ai.token.cred
-ExecStart=/usr/bin/python3 /opt/ege-api/worker/exam_ai_worker.py
+ExecStart=/usr/bin/python3 /opt/ege-exam-ai/exam_ai_worker.py
 Restart=on-failure
 RestartSec=10
 NoNewPrivileges=true
