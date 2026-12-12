@@ -1,0 +1,25 @@
+[Unit]
+Description=EGE mock exam draft review (Codex subscription)
+After=network-online.target ege-api.service
+Wants=network-online.target
+ConditionPathExists=/etc/ege-exam-ai.token.cred
+
+[Service]
+Type=simple
+User=umbrella-codex
+WorkingDirectory=/opt/ege-api
+Environment=EGE_EXAM_AI_CODEX=/home/umbrella-codex/.local/bin/codex
+Environment=PYTHONDONTWRITEBYTECODE=1
+LoadCredentialEncrypted=token:/etc/ege-exam-ai.token.cred
+ExecStart=/usr/bin/python3 /opt/ege-api/worker/exam_ai_worker.py
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/umbrella-codex/.codex
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
