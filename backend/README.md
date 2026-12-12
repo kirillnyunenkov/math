@@ -323,8 +323,9 @@ To deploy:
 1. Back up the database and files using `ege-api-backup.service`, and save a
    copy of the active hooks and service configuration for rollback.
 2. Install the new hook and migration and copy the worker to
-   `/opt/ege-api/worker/exam_ai_worker.py`. Install the worker service from
-   `deploy/ege-exam-ai.service`.
+   `/opt/ege-exam-ai/exam_ai_worker.py`. Install the worker service from
+   `deploy/ege-exam-ai.service`. Keep the worker path
+   readable by its service account and separate from the protected API directory.
 3. As root, generate a fresh shared credential without displaying plaintext.
    For a new installation, use
    `openssl rand -hex 32 | systemd-creds encrypt --with-key=host --name=token - /etc/ege-exam-ai.token.cred`
@@ -332,8 +333,9 @@ To deploy:
    Install `deploy/ege-api-exam-ai.conf` under `/etc/systemd/system/ege-api.service.d/`.
 4. Reload systemd, restart the API, verify the migration and normal API
    health, then enable and start `ege-exam-ai.service`. Verify that the
-   running worker can call the authenticated internal queue and complete a
-   synthetic review. Never use a real student's work as a deployment check.
+   worker remains active after a restart interval and can call the authenticated
+   internal queue. Complete a synthetic review using the same service account,
+   working directory, and sandbox settings. Never use a real student's work as a deployment check.
 
 To pause new reviews, stop the worker and remove the API drop-in from the
 active configuration, then reload systemd and restart the API. Existing
